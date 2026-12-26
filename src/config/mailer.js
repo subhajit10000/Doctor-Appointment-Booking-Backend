@@ -170,5 +170,36 @@ const sendAppointmentEmail = async ({
   }
 };
 
-export { sendOtpEmail, sendAppointmentEmail };
-export default { sendOtpEmail, sendAppointmentEmail };
+const sendMedicineOrderEmail = async ({ to, name, order, event = "confirmed" }) => {
+  const cancelled = event === "cancelled";
+  const rows = [
+    ["Order ID", order.orderNumber],
+    ["Items", `${order.items.reduce((s, i) => s + i.quantity, 0)} item(s)`],
+    ["Delivery to", `${order.shippingAddress?.city || ""}, ${order.shippingAddress?.pincode || ""}`],
+    ["Total amount", inr(order.totalAmount)],
+  ];
+  if (order.payment?.paymentId) rows.push(["Payment ID", order.payment.paymentId]);
+  try {
+    await send({
+      to,
+      subject: cancelled
+        ? `Pharmacy order cancelled - ${order.orderNumber}`
+        : `Pharmacy order confirmed - ${order.orderNumber}`,
+      devLog: `medicine order ${event}`,
+      html: layout({
+        title: cancelled ? "Medicine order cancelled" : "Order confirmed",
+        intro: cancelled
+          ? `Hello ${esc(name)}, your pharmacy order ${esc(order.orderNumber)} has been cancelled.${order.paymentStatus === "refunded" ? ` ${inr(order.totalAmount)} is being refunded to your original payment method.` : ""}`
+          : `Hello ${esc(name)}, we've received your payment and are packing your medicines. Expected delivery in 1–2 business days.`,
+        rows,
+        ctaLabel: "Track my order",
+        appUrl: `${env.CLIENT_URL.split(",")[0].trim()}/orders`,
+      }),
+    });
+  } catch (e) {
+    console.error(`Medicine order email (${event}) to ${to} failed: ${e.message}`);
+  }
+};
+
+export { sendOtpEmail, sendAppointmentEmail, sendMedicineOrderEmail };
+export default { sendOtpEmail, sendAppointmentEmail, sendMedicineOrderEmail };
