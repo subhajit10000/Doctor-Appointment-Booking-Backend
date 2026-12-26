@@ -157,17 +157,40 @@ const FIELDS = [
   "about",
   "clinic",
   "city",
+  "tagline",
 ];
+const parseList = (v) => {
+  const parsed = parseJSON(v, []);
+  return (Array.isArray(parsed) ? parsed : String(parsed).split(","))
+    .map((x) => String(x).trim())
+    .filter(Boolean);
+};
 const applyBody = (doctor, body) => {
   for (const k of FIELDS)
     if (body[k] !== undefined) doctor[k] = String(body[k]);
-  for (const k of ["experienceYears", "fee", "slotMinutes"])
+  for (const k of ["experienceYears", "fee", "slotMinutes", "patientsTreated"])
     if (body[k] !== undefined && body[k] !== "") doctor[k] = Number(body[k]);
-  if (body.languages !== undefined) {
-    const langs = parseJSON(body.languages, []);
-    doctor.languages = (Array.isArray(langs) ? langs : String(langs).split(","))
-      .map((l) => String(l).trim())
-      .filter(Boolean);
+  if (body.languages !== undefined) doctor.languages = parseList(body.languages);
+  if (body.consultationModes !== undefined)
+    doctor.consultationModes = parseList(body.consultationModes);
+  if (body.certifications !== undefined)
+    doctor.certifications = parseList(body.certifications);
+  if (body.specialtiesAndProcedures !== undefined)
+    doctor.specialtiesAndProcedures = parseList(body.specialtiesAndProcedures);
+  if (body.education !== undefined) {
+    const edu = parseJSON(body.education, []);
+    if (Array.isArray(edu))
+      doctor.education = edu.filter((e) => e?.degree && e?.institution);
+  }
+  if (body.awards !== undefined) {
+    const awards = parseJSON(body.awards, []);
+    if (Array.isArray(awards))
+      doctor.awards = awards.filter((a) => a?.title);
+  }
+  if (body.publications !== undefined) {
+    const pubs = parseJSON(body.publications, []);
+    if (Array.isArray(pubs))
+      doctor.publications = pubs.filter((p) => p?.title);
   }
   if (body.availability !== undefined)
     doctor.availability = cleanAvailability(parseJSON(body.availability, []));
@@ -176,6 +199,54 @@ const applyBody = (doctor, body) => {
   if (body.photo !== undefined && !doctor.photoPublicId)
     doctor.photo = String(body.photo);
 };
+
+export const addDoctorReview = asyncHandler(async (req, res) => {
+  const doctor = await loadDoctor(req.params.id);
+  if (!doctor.isActive) throw new ApiError(404, "Doctor not found");
+  const rating = Number(req.body?.rating);
+  const comment = String(req.body?.comment || "").trim().slice(0, 600);
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5)
+    throw new ApiError(400, "Rating must be a whole number from 1 to 5.");
+  if (!comment)
+    throw new ApiError(400, "Please write a short review comment.");
+
+  const hasAppointment = await Appointment.exists({
+    patient: req.user._id,
+    doctor: doctor._id,
+    status: { $in: ["confirmed", "completed"] },
+  });
+  const patientName = `${req.user.firstName || "Patient"} ${(req.user.lastName || "")[0] ? `${req.user.lastName[0]}.` : ""}`.trim();
+  const existingIdx = doctor.patientReviews.findIndex(
+    (r) => r.user && String(r.user) === String(req.user._id),
+  );
+  const reviewObj = {
+    user: req.user._id,
+    patientName,
+    rating,
+    comment,
+    verified: Boolean(hasAppointment),
+    createdAt: new Date(),
+  };
+  if (existingIdx >= 0) doctor.patientReviews[existingIdx] = reviewObj;
+  else doctor.patientReviews.unshift(reviewObj);
+
+  const count = doctor.patientReviews.length;
+  const avg =
+    count > 0
+      ? Math.round(
+          (doctor.patientReviews.reduce((sum, r) => sum + r.rating, 0) / count) *
+            10,
+        ) / 10
+      : 4.8;
+  doctor.reviewsCount = count;
+  doctor.rating = avg;
+  await doctor.save();
+  res.status(201).json({
+    success: true,
+    message: "Thank you for reviewing this doctor.",
+    data: doctor,
+  });
+});
 
 export const createDoctor = asyncHandler(async (req, res) => {
   const doctor = new Doctor();

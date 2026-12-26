@@ -1,7 +1,10 @@
 import mongoose from "mongoose";
 import Appointment from "../models/Appointment.js";
 import Doctor from "../models/Doctor.js";
+import Medicine from "../models/Medicine.js";
+import MedicineOrder from "../models/MedicineOrder.js";
 import User from "../models/User.js";
+import { settleMedicineOrder } from "./medicineOrder.controller.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import ApiError from "../utils/ApiError.js";
 import env from "../config/env.js";
@@ -321,10 +324,20 @@ export const razorpayWebhook = async (req, res) => {
       pay?.order_id
     ) {
       const a = await Appointment.findOne({ "payment.orderId": pay.order_id });
-      if (a)
+      if (a) {
         await settleRazorpayPayment(a, pay.id).catch((e) =>
           logger.error(`Webhook settle failed for ${a._id}: ${e.message}`),
         );
+      } else {
+        const medOrder = await MedicineOrder.findOne({ "payment.orderId": pay.order_id });
+        if (medOrder && medOrder.paymentStatus !== "paid") {
+          await ensureCaptured(pay.id, toPaise(medOrder.totalAmount))
+            .then(() => settleMedicineOrder(medOrder, "razorpay", pay.id))
+            .catch((e) =>
+              logger.error(`Webhook medicine settle failed for ${medOrder._id}: ${e.message}`),
+            );
+        }
+      }
     }
     return res.json({ success: true });
   } catch (e) {
@@ -485,7 +498,7 @@ export const adminStats = asyncHandler(async (req, res) => {
   const PAID = {
     paymentStatus: { $in: ["paid", "partially_refunded", "refunded"] },
   };
-  const [doctors, patients, byStatus, collected, refunded, upcoming] =
+  const [doctors, patients, byStatus, collected, refunded, upcoming, medicinesCount, medRevenueAgg, medPendingOrders] =
     await Promise.all([
       Doctor.countDocuments({ isActive: true }),
       User.countDocuments({ role: "user" }),
@@ -502,18 +515,31 @@ export const adminStats = asyncHandler(async (req, res) => {
         status: "confirmed",
         startsAt: { $gt: new Date() },
       }),
+      Medicine.countDocuments({ isActive: true }),
+      MedicineOrder.aggregate([
+        { $match: { paymentStatus: "paid" } },
+        { $group: { _id: null, total: { $sum: "$totalAmount" }, count: { $sum: 1 } } },
+      ]),
+      MedicineOrder.countDocuments({
+        status: { $in: ["confirmed", "packed", "shipped"] },
+      }),
     ]);
   const counts = Object.fromEntries(byStatus.map((s) => [s._id, s.n]));
+  const appointmentRevenue =
+    Math.round(((collected[0]?.total || 0) - (refunded[0]?.total || 0)) * 100) / 100;
+  const pharmacyRevenue = Math.round((medRevenueAgg[0]?.total || 0) * 100) / 100;
   res.json({
     success: true,
     data: {
       doctors,
       patients,
       upcoming,
-      revenue:
-        Math.round(
-          ((collected[0]?.total || 0) - (refunded[0]?.total || 0)) * 100,
-        ) / 100,
+      revenue: appointmentRevenue,
+      pharmacyRevenue,
+      totalRevenue: Math.round((appointmentRevenue + pharmacyRevenue) * 100) / 100,
+      medicinesCount,
+      pharmacyOrders: medRevenueAgg[0]?.count || 0,
+      activeDeliveries: medPendingOrders,
       counts,
     },
   });
