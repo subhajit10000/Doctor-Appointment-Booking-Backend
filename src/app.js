@@ -10,6 +10,8 @@ import userRouter from "./routes/user.routes.js";
 import doctorRouter from "./routes/doctor.routes.js";
 import appointmentRouter from "./routes/appointment.routes.js";
 import paymentRouter from "./routes/payment.routes.js";
+import medicineRouter from "./routes/medicine.routes.js";
+import medicineOrderRouter from "./routes/medicineOrder.routes.js";
 import { apiLimiter } from "./middlewares/rateLimiter.js";
 import errorHandler from "./middlewares/error.middleware.js"
 
@@ -41,6 +43,8 @@ App.use("/api/v1/users", userRouter);
 App.use("/api/v1/doctors", doctorRouter);
 App.use("/api/v1/appointments", appointmentRouter);
 App.use("/api/v1/payments", paymentRouter);
+App.use("/api/v1/medicines", medicineRouter);
+App.use("/api/v1/medicine-orders", medicineOrderRouter);
 
 App.use((req, res) => {
     res.status(404).json({
