@@ -38,20 +38,28 @@ const rzp = async (method, path, body) => {
 
 export const toPaise = (rupees) => Math.round(Number(rupees) * 100);
 
-// Returns what the browser needs to start checkout.
-export const createPaymentOrder = async (appointment) => {
+// Returns what the browser needs to start checkout for any rupee amount.
+export const createAmountOrder = async ({ amountRupees, receipt, notes = {} }) => {
     const mode = paymentMode();
     if (mode === "unavailable") throw new ApiError(503, "Online payments aren't set up yet. Please contact the clinic.");
-    const amount = toPaise(appointment.fee);
-    if (mode === "demo") return { mode: "demo", orderId: `demo_order_${appointment._id}`, amount, currency: "INR" };
+    const amount = toPaise(amountRupees);
+    if (mode === "demo") return { mode: "demo", orderId: `demo_order_${receipt}`, amount, currency: "INR" };
     const order = await rzp("POST", "/orders", {
         amount,
         currency: "INR",
-        receipt: String(appointment._id),
-        notes: { appointmentId: String(appointment._id) },
+        receipt: String(receipt),
+        notes,
     });
     return { mode: "razorpay", orderId: order.id, amount: order.amount, currency: order.currency, keyId: env.RAZORPAY_KEY_ID };
 };
+
+// Returns what the browser needs to start checkout.
+export const createPaymentOrder = async (appointment) =>
+    createAmountOrder({
+        amountRupees: appointment.fee,
+        receipt: String(appointment._id),
+        notes: { appointmentId: String(appointment._id) },
+    });
 
 const hmac = (secret, data) => crypto.createHmac("sha256", secret).update(data).digest("hex");
 const safeEqual = (a, b) => {
@@ -81,17 +89,25 @@ export const ensureCaptured = async (paymentId, expectedPaise) => {
 };
 
 // Refunds `rupees` of a payment. Returns the refund id.
-export const refundPayment = async (appointment, rupees) => {
+export const refundGenericPayment = async ({ payment, id, rupees, notes = {} }) => {
     if (!(rupees > 0)) return null;
-    if (appointment.payment?.provider === "razorpay" && appointment.payment.paymentId) {
-        const refund = await rzp("POST", `/payments/${appointment.payment.paymentId}/refund`, {
+    if (payment?.provider === "razorpay" && payment.paymentId) {
+        const refund = await rzp("POST", `/payments/${payment.paymentId}/refund`, {
             amount: toPaise(rupees),
-            notes: { appointmentId: String(appointment._id), reason: "Appointment cancelled" },
+            notes,
         });
         return refund.id;
     }
-    return `demo_refund_${appointment._id}`;
+    return `demo_refund_${id}`;
 };
+
+export const refundPayment = async (appointment, rupees) =>
+    refundGenericPayment({
+        payment: appointment.payment,
+        id: appointment._id,
+        rupees,
+        notes: { appointmentId: String(appointment._id), reason: "Appointment cancelled" },
+    });
 
 // What a cancellation costs. Patients lose CANCELLATION_FEE_PERCENT of what they paid; clinic-side cancellations are free.
 export const cancellationBreakdown = (appointment, { byAdmin = false } = {}) => {
