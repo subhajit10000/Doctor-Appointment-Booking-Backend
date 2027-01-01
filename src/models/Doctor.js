@@ -126,6 +126,103 @@ const doctorSchema = new mongoose.Schema(
       default: DEFAULT_AVAILABILITY,
     },
 
+    tagline: {
+      type: String,
+      trim: true,
+      maxlength: 180,
+      default: "",
+    },
+
+    rating: {
+      type: Number,
+      min: 0,
+      max: 5,
+      default: 4.8,
+    },
+
+    reviewsCount: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+
+    patientsTreated: {
+      type: Number,
+      min: 0,
+      default: 1200,
+    },
+
+    consultationModes: {
+      type: [String],
+      default: () => ["In-Clinic", "Video"],
+    },
+
+    education: {
+      type: [
+        new mongoose.Schema(
+          {
+            degree: { type: String, trim: true, required: true },
+            institution: { type: String, trim: true, required: true },
+            year: { type: Number },
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
+
+    certifications: {
+      type: [{ type: String, trim: true }],
+      default: [],
+    },
+
+    awards: {
+      type: [
+        new mongoose.Schema(
+          {
+            title: { type: String, trim: true, required: true },
+            year: { type: Number },
+            issuer: { type: String, trim: true, default: "" },
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
+
+    specialtiesAndProcedures: {
+      type: [{ type: String, trim: true }],
+      default: [],
+    },
+
+    publications: {
+      type: [
+        new mongoose.Schema(
+          {
+            title: { type: String, trim: true, required: true },
+            journal: { type: String, trim: true, default: "" },
+            year: { type: Number },
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
+
+    patientReviews: {
+      type: [
+        new mongoose.Schema({
+          user: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+          patientName: { type: String, trim: true, required: true },
+          rating: { type: Number, min: 1, max: 5, required: true },
+          comment: { type: String, trim: true, maxlength: 600, default: "" },
+          verified: { type: Boolean, default: true },
+          createdAt: { type: Date, default: Date.now },
+        }),
+      ],
+      default: [],
+    },
+
     isActive: {
       type: Boolean,
       default: true,
